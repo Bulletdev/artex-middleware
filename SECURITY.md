@@ -44,7 +44,7 @@ This gateway handles security-sensitive operations:
 
 ### Network
 
-- The gateway should not be exposed to the public internet without additional hardening (TLS termination, WAF, IP allowlist)
+- The gateway should not be exposed to the public internet without additional hardening (TLS termination, Web Application Firewall, IP allowlist)
 - The gateway runs on the Docker internal network, accessible only from the ARTEX (AI Runtime Task Executor) orchestrator
 - See the deployment documentation in the ARTEX project for network isolation guidance
 
