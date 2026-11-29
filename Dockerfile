@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
@@ -11,8 +11,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o middleware ./cmd/server
 
 FROM eclipse-temurin:21-jre-alpine
-RUN apk --no-cache add ca-certificates tzdata wget
+RUN apk --no-cache add ca-certificates tzdata wget && \
+    addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 COPY --from=builder /app/middleware .
+RUN chown appuser:appgroup middleware
+USER appuser
 EXPOSE 9090
 CMD ["./middleware"]
