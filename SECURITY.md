@@ -20,7 +20,7 @@ Instead, report it privately:
 
 This gateway handles security-sensitive operations:
 
-- **MCP session management** -- session hijacking, session fixation
+- **MCP (Model Context Protocol) session management** -- session hijacking, session fixation
 - **API key validation** -- bypass, timing attacks
 - **Subprocess execution** -- command injection via tool arguments
 - **Cache poisoning** -- cache key collisions, negative cache abuse
@@ -44,14 +44,14 @@ This gateway handles security-sensitive operations:
 
 ### Network
 
-- The gateway should **never** be exposed to the public internet
-- It runs on the Docker internal network, accessible only from ARTEX
-- See `DEPLOY-artex-anarcry.md` for network isolation guidance
+- The gateway must not be exposed to the public internet without additional hardening
+- The gateway runs on the Docker internal network, accessible only from the ARTEX (AI Runtime Task Executor) orchestrator
+- See the deployment documentation in the ARTEX project for network isolation guidance
 
 ### Dependencies
 
 - Minimal dependency tree: go-redis, uuid, godotenv, x/time
-- No CGO dependencies (pure Go binary)
+- No CGO (C-Go interop) dependencies (pure Go binary)
 - Dependencies are pinned in `go.sum`
 
 ## Security Scanning
