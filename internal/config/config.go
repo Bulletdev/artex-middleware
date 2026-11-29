@@ -44,70 +44,46 @@ type Config struct {
 
 func Load() (*Config, error) {
 	cfg := &Config{
-		Port:              envOr("GATEWAY_PORT", "9090"),
-		LogLevel:          envOr("LOG_LEVEL", "info"),
-		APIKey:            os.Getenv("GATEWAY_API_KEY"),
-		AnarcryJar:        envOr("ANARCRY_JAR", "/opt/anarcry/anarcry.jar"),
-		AnarcryJava:       envOr("ANARCRY_JAVA", "java"),
-		RedisURL:          envOr("REDIS_URL", "redis://localhost:6379/2"),
-		OastEnabled:       envBool("OAST_ENABLED", true),
-		OastExternalURL:   os.Getenv("OAST_EXTERNAL_URL"),
-		CacheEnabled:      envBool("CACHE_ENABLED", true),
+		Port:            envOr("GATEWAY_PORT", "9090"),
+		LogLevel:        envOr("LOG_LEVEL", "info"),
+		APIKey:          os.Getenv("GATEWAY_API_KEY"),
+		AnarcryJar:      envOr("ANARCRY_JAR", "/opt/anarcry/anarcry.jar"),
+		AnarcryJava:     envOr("ANARCRY_JAVA", "java"),
+		RedisURL:        envOr("REDIS_URL", "redis://localhost:6379/2"),
+		OastEnabled:     envBool("OAST_ENABLED", true),
+		OastExternalURL: os.Getenv("OAST_EXTERNAL_URL"),
+		CacheEnabled:    envBool("CACHE_ENABLED", true),
 	}
 
-	var err error
-
-	cfg.AnarcryTimeout, err = envDuration("ANARCRY_TIMEOUT", 120*time.Second)
-	if err != nil {
-		return nil, fmt.Errorf("ANARCRY_TIMEOUT: %w", err)
+	if err := cfg.loadNumericEnv(); err != nil {
+		return nil, err
 	}
-
-	cfg.AnarcryMaxRetries, err = envInt("ANARCRY_MAX_RETRIES", 3)
-	if err != nil {
-		return nil, fmt.Errorf("ANARCRY_MAX_RETRIES: %w", err)
-	}
-
-	cfg.ScanRatePerSecond, err = envFloat("SCAN_RATE_PER_SECOND", 4.0)
-	if err != nil {
-		return nil, fmt.Errorf("SCAN_RATE_PER_SECOND: %w", err)
-	}
-
-	cfg.ScanRateBurst, err = envInt("SCAN_RATE_BURST", 4)
-	if err != nil {
-		return nil, fmt.Errorf("SCAN_RATE_BURST: %w", err)
-	}
-
-	cfg.ScanRatePerMinute, err = envInt("SCAN_RATE_PER_MINUTE", 60)
-	if err != nil {
-		return nil, fmt.Errorf("SCAN_RATE_PER_MINUTE: %w", err)
-	}
-
-	cfg.ScanMaxConcurrent, err = envInt("SCAN_MAX_CONCURRENT", 4)
-	if err != nil {
-		return nil, fmt.Errorf("SCAN_MAX_CONCURRENT: %w", err)
-	}
-
-	cfg.CacheL1MaxSize, err = envInt("CACHE_L1_MAX_SIZE", 5000)
-	if err != nil {
-		return nil, fmt.Errorf("CACHE_L1_MAX_SIZE: %w", err)
-	}
-
-	cfg.CBThreshold, err = envInt("CB_THRESHOLD", 3)
-	if err != nil {
-		return nil, fmt.Errorf("CB_THRESHOLD: %w", err)
-	}
-
-	cfg.CBTimeout, err = envDuration("CB_TIMEOUT", 60*time.Second)
-	if err != nil {
-		return nil, fmt.Errorf("CB_TIMEOUT: %w", err)
-	}
-
-	cfg.CBCooldown, err = envDuration("CB_COOLDOWN", 30*time.Second)
-	if err != nil {
-		return nil, fmt.Errorf("CB_COOLDOWN: %w", err)
-	}
-
 	return cfg, nil
+}
+
+func (cfg *Config) loadNumericEnv() error {
+	var err error
+	set := func(name string, fn func() error) {
+		if err != nil {
+			return
+		}
+		if e := fn(); e != nil {
+			err = fmt.Errorf("%s: %w", name, e)
+		}
+	}
+
+	set("ANARCRY_TIMEOUT", func() error { cfg.AnarcryTimeout, err = envDuration("ANARCRY_TIMEOUT", 120*time.Second); return err })
+	set("ANARCRY_MAX_RETRIES", func() error { cfg.AnarcryMaxRetries, err = envInt("ANARCRY_MAX_RETRIES", 3); return err })
+	set("SCAN_RATE_PER_SECOND", func() error { cfg.ScanRatePerSecond, err = envFloat("SCAN_RATE_PER_SECOND", 4.0); return err })
+	set("SCAN_RATE_BURST", func() error { cfg.ScanRateBurst, err = envInt("SCAN_RATE_BURST", 4); return err })
+	set("SCAN_RATE_PER_MINUTE", func() error { cfg.ScanRatePerMinute, err = envInt("SCAN_RATE_PER_MINUTE", 60); return err })
+	set("SCAN_MAX_CONCURRENT", func() error { cfg.ScanMaxConcurrent, err = envInt("SCAN_MAX_CONCURRENT", 4); return err })
+	set("CACHE_L1_MAX_SIZE", func() error { cfg.CacheL1MaxSize, err = envInt("CACHE_L1_MAX_SIZE", 5000); return err })
+	set("CB_THRESHOLD", func() error { cfg.CBThreshold, err = envInt("CB_THRESHOLD", 3); return err })
+	set("CB_TIMEOUT", func() error { cfg.CBTimeout, err = envDuration("CB_TIMEOUT", 60*time.Second); return err })
+	set("CB_COOLDOWN", func() error { cfg.CBCooldown, err = envDuration("CB_COOLDOWN", 30*time.Second); return err })
+
+	return err
 }
 
 func envOr(key, fallback string) string {

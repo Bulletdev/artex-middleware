@@ -115,16 +115,25 @@ func (s *Subprocess) Dispatch(ctx context.Context, tool string, args json.RawMes
 		return nil, fmt.Errorf("unknown tool: %s", tool)
 	}
 
+	cmdArgs, targetURL, scanTimeout, err := s.buildCmdArgs(modules, args)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.dispatchWithRetry(ctx, tool, targetURL, cmdArgs, scanTimeout, start)
+}
+
+func (s *Subprocess) buildCmdArgs(modules string, args json.RawMessage) ([]string, string, int, error) {
 	var params struct {
 		URL       string `json:"url"`
 		AuthToken string `json:"auth_token"`
 		Timeout   int    `json:"timeout"`
 	}
 	if err := json.Unmarshal(args, &params); err != nil {
-		return nil, fmt.Errorf("invalid arguments: %w", err)
+		return nil, "", 0, fmt.Errorf("invalid arguments: %w", err)
 	}
 	if params.URL == "" {
-		return nil, fmt.Errorf("url is required")
+		return nil, "", 0, fmt.Errorf("url is required")
 	}
 
 	scanTimeout := int(s.timeout.Seconds())
@@ -143,55 +152,92 @@ func (s *Subprocess) Dispatch(ctx context.Context, tool string, args json.RawMes
 	if params.AuthToken != "" {
 		cmdArgs = append(cmdArgs, "--jwt", params.AuthToken)
 	}
+	return cmdArgs, params.URL, scanTimeout, nil
+}
 
+func (s *Subprocess) dispatchWithRetry(ctx context.Context, tool, targetURL string, cmdArgs []string, scanTimeout int, start time.Time) (*Result, error) {
 	backoffs := []time.Duration{0, 500 * time.Millisecond, 2 * time.Second}
+	timeoutDur := time.Duration(scanTimeout) * time.Second
 	var lastErr error
 
 	for attempt := 0; attempt <= s.maxRetries; attempt++ {
-		if attempt > 0 && attempt-1 < len(backoffs) {
-			wait := backoffs[attempt-1]
-			if wait > 0 {
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case <-time.After(wait):
-				}
-			}
+		if err := s.backoffWait(ctx, attempt, backoffs); err != nil {
+			return nil, err
 		}
 
-		stdout, stderr, exitCode, err := s.runProcess(ctx, cmdArgs, time.Duration(scanTimeout)*time.Second)
+		result, err := s.runAttempt(ctx, tool, targetURL, cmdArgs, timeoutDur, attempt, start)
+		if result != nil {
+			return result, nil
+		}
+		if err != nil && !isRetryable(err) {
+			return nil, err
+		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil, &ScanTimeoutError{Tool: tool, Timeout: time.Duration(scanTimeout) * time.Second}
-			}
-			if isUnreachable(stderr) {
-				return nil, &TargetUnreachableError{Target: params.URL, Cause: extractCause(stderr)}
-			}
-			lastErr = &ScanCrashError{Tool: tool, ExitCode: exitCode, Stderr: stderr}
-			s.logger.Warn("scan attempt failed",
-				"tool", tool, "attempt", attempt+1, "exit_code", exitCode, "stderr", truncate(stderr, 500))
-			continue
+			lastErr = err
 		}
+	}
+	return nil, lastErr
+}
 
-		if exitCode == 2 {
-			return nil, &ScanTimeoutError{Tool: tool, Timeout: time.Duration(scanTimeout) * time.Second}
+func (s *Subprocess) backoffWait(ctx context.Context, attempt int, backoffs []time.Duration) error {
+	if attempt == 0 {
+		return nil
+	}
+	idx := attempt - 1
+	if idx >= len(backoffs) {
+		idx = len(backoffs) - 1
+	}
+	if backoffs[idx] == 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(backoffs[idx]):
+		return nil
+	}
+}
+
+func (s *Subprocess) runAttempt(ctx context.Context, tool, targetURL string, cmdArgs []string, timeout time.Duration, attempt int, start time.Time) (*Result, error) {
+	stdout, stderr, exitCode, err := s.runProcess(ctx, cmdArgs, timeout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &ScanTimeoutError{Tool: tool, Timeout: timeout}
 		}
-
-		findings, scanned, parseErr := parseFindingsOutput(stdout)
-		if parseErr != nil {
-			lastErr = &ScanCrashError{Tool: tool, ExitCode: exitCode, Stderr: "stdout parse error: " + parseErr.Error()}
-			s.logger.Warn("finding parse failed", "tool", tool, "attempt", attempt+1, "error", parseErr)
-			continue
+		if isUnreachable(stderr) {
+			return nil, &TargetUnreachableError{Target: targetURL, Cause: extractCause(stderr)}
 		}
-
-		return &Result{
-			Findings:     findings,
-			ScannedCount: scanned,
-			DurationMs:   time.Since(start).Milliseconds(),
-		}, nil
+		crashErr := &ScanCrashError{Tool: tool, ExitCode: exitCode, Stderr: stderr}
+		s.logger.Warn("scan attempt failed",
+			"tool", tool, "attempt", attempt+1, "exit_code", exitCode, "stderr", truncate(stderr, 500))
+		return nil, crashErr
 	}
 
-	return nil, lastErr
+	if exitCode == 2 {
+		return nil, &ScanTimeoutError{Tool: tool, Timeout: timeout}
+	}
+
+	findings, scanned, parseErr := parseFindingsOutput(stdout)
+	if parseErr != nil {
+		crashErr := &ScanCrashError{Tool: tool, ExitCode: exitCode, Stderr: "stdout parse error: " + parseErr.Error()}
+		s.logger.Warn("finding parse failed", "tool", tool, "attempt", attempt+1, "error", parseErr)
+		return nil, crashErr
+	}
+
+	return &Result{
+		Findings:     findings,
+		ScannedCount: scanned,
+		DurationMs:   time.Since(start).Milliseconds(),
+	}, nil
+}
+
+func isRetryable(err error) bool {
+	switch err.(type) {
+	case *ScanTimeoutError, *TargetUnreachableError:
+		return false
+	default:
+		return true
+	}
 }
 
 func (s *Subprocess) Available() bool {

@@ -44,42 +44,18 @@ func (p *Pipeline) Dispatch(ctx context.Context, tool string, args json.RawMessa
 	group := p.deps.Backend.BreakerGroup(tool)
 	breakerKey := targetHost + ":" + group
 
-	// Step 4: L1 negative cache
-	if p.deps.CacheEnabled && p.deps.L1.IsNegative(negKey) {
-		log.Info("L1 negative cache hit", "key", negKey)
-		return errorResult("target recently unreachable", time.Since(start).Milliseconds()), nil
+	if hit := p.checkCache(ctx, log, cacheKey, negKey, group, start); hit != nil {
+		return hit, nil
 	}
 
-	// Step 5: L1 positive cache
-	if p.deps.CacheEnabled {
-		if cached, ok := p.deps.L1.Get(cacheKey); ok {
-			log.Info("L1 cache hit", "key", cacheKey)
-			return cachedResult(string(cached), time.Since(start).Milliseconds()), nil
-		}
-	}
-
-	// Step 6: L2 Redis cache
-	if p.deps.CacheEnabled && p.deps.L2 != nil {
-		if cached, ok := p.deps.L2.Get(ctx, cacheKey); ok {
-			log.Info("L2 cache hit", "key", cacheKey)
-			ttl := lookupL1TTL(group)
-			p.deps.L1.Set(cacheKey, cached, ttl)
-			return cachedResult(string(cached), time.Since(start).Milliseconds()), nil
-		}
-	}
-
-	// Step 7: circuit breaker
 	if !p.deps.Breakers.Allow(breakerKey) {
 		log.Warn("circuit breaker open", "breaker", breakerKey)
 		return errorResult(fmt.Sprintf("circuit breaker open for %s", breakerKey), time.Since(start).Milliseconds()), nil
 	}
 
-	// Step 8: rate limiter
 	if err := p.deps.Limiter.Wait(ctx); err != nil {
 		return nil, fmt.Errorf("rate limiter: %w", err)
 	}
-
-	// Step 9: scan queue + dispatch
 	if err := p.deps.Queue.Acquire(ctx); err != nil {
 		return nil, &dispatch.RateLimitError{RetryAfter: "5s"}
 	}
@@ -87,12 +63,40 @@ func (p *Pipeline) Dispatch(ctx context.Context, tool string, args json.RawMessa
 	result, dispatchErr := p.deps.Backend.Dispatch(ctx, tool, args)
 	p.deps.Queue.Release()
 
-	// Step 11: failure paths
 	if dispatchErr != nil {
 		return p.handleError(log, dispatchErr, group, negKey, breakerKey, start), nil
 	}
 
-	// Step 10: success path
+	return p.handleSuccess(log, tool, args, result, cacheKey, group, breakerKey, start)
+}
+
+func (p *Pipeline) checkCache(ctx context.Context, log *slog.Logger, cacheKey, negKey, group string, start time.Time) *mcp.DispatchResult {
+	if !p.deps.CacheEnabled {
+		return nil
+	}
+
+	if p.deps.L1.IsNegative(negKey) {
+		log.Info("L1 negative cache hit", "key", negKey)
+		return errorResult("target recently unreachable", time.Since(start).Milliseconds())
+	}
+
+	if cached, ok := p.deps.L1.Get(cacheKey); ok {
+		log.Info("L1 cache hit", "key", cacheKey)
+		return cachedResult(string(cached), time.Since(start).Milliseconds())
+	}
+
+	if p.deps.L2 != nil {
+		if cached, ok := p.deps.L2.Get(ctx, cacheKey); ok {
+			log.Info("L2 cache hit", "key", cacheKey)
+			p.deps.L1.Set(cacheKey, cached, lookupL1TTL(group))
+			return cachedResult(string(cached), time.Since(start).Milliseconds())
+		}
+	}
+
+	return nil
+}
+
+func (p *Pipeline) handleSuccess(log *slog.Logger, tool string, args json.RawMessage, result *dispatch.Result, cacheKey, group, breakerKey string, start time.Time) (*mcp.DispatchResult, error) {
 	target := extractTargetURL(args)
 	normalized := dispatch.Normalize(tool, target, result, false)
 	text, err := normalized.MarshalContentText()
@@ -100,24 +104,9 @@ func (p *Pipeline) Dispatch(ctx context.Context, tool string, args json.RawMessa
 		return errorResult("failed to marshal findings: "+err.Error(), time.Since(start).Milliseconds()), nil
 	}
 
-	if p.deps.CacheEnabled {
-		textBytes := []byte(text)
-		l1TTL := lookupL1TTL(group)
-		p.deps.L1.Set(cacheKey, textBytes, l1TTL)
-		if p.deps.L2 != nil {
-			l2TTL := lookupL2TTL(group)
-			go func() {
-				cacheCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond) // #nosec G118 -- fire-and-forget L2 write must outlive request
-				defer cancel()
-				p.deps.L2.Set(cacheCtx, cacheKey, textBytes, l2TTL)
-			}()
-		}
-	}
-
+	p.writeCache(cacheKey, group, []byte(text))
 	p.deps.Breakers.RecordSuccess(breakerKey)
-	log.Info("scan complete",
-		"findings", len(result.Findings),
-		"duration_ms", time.Since(start).Milliseconds())
+	log.Info("scan complete", "findings", len(result.Findings), "duration_ms", time.Since(start).Milliseconds())
 
 	return &mcp.DispatchResult{
 		Content:    []mcp.ContentBlock{{Type: "text", Text: text}},
@@ -125,6 +114,21 @@ func (p *Pipeline) Dispatch(ctx context.Context, tool string, args json.RawMessa
 		FromCache:  false,
 		DurationMs: time.Since(start).Milliseconds(),
 	}, nil
+}
+
+func (p *Pipeline) writeCache(cacheKey, group string, data []byte) {
+	if !p.deps.CacheEnabled {
+		return
+	}
+	p.deps.L1.Set(cacheKey, data, lookupL1TTL(group))
+	if p.deps.L2 != nil {
+		l2TTL := lookupL2TTL(group)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond) // #nosec G118 -- fire-and-forget L2 write must outlive request
+			defer cancel()
+			p.deps.L2.Set(ctx, cacheKey, data, l2TTL)
+		}()
+	}
 }
 
 func (p *Pipeline) handleError(
