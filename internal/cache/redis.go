@@ -23,7 +23,7 @@ func NewRedis(redisURL string) (*Redis, error) {
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {
 		slog.Warn("redis: connection failed, running without L2 cache", "error", err)
-		client.Close()
+		_ = client.Close()
 		return &Redis{}, nil
 	}
 	return &Redis{client: client}, nil
@@ -62,6 +62,6 @@ func (r *Redis) IsAvailable() bool {
 
 func (r *Redis) Close() {
 	if r.client != nil {
-		r.client.Close()
+		_ = r.client.Close()
 	}
 }

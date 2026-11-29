@@ -290,7 +290,7 @@ func (s *Subprocess) Version() string {
 	s.versionOnce.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, s.java, "-jar", s.jar, "--version") //nolint:gosec // nosemgrep: dangerous-exec-command -- controlled subprocess
+		cmd := exec.CommandContext(ctx, s.java, "-jar", s.jar, "--version") // #nosec G204 // nosemgrep: dangerous-exec-command -- controlled subprocess
 		out, err := cmd.Output()
 		if err != nil {
 			s.versionStr = "unknown"
@@ -305,7 +305,7 @@ func (s *Subprocess) runProcess(ctx context.Context, args []string, timeout time
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(cmdCtx, s.java, args...) //nolint:gosec // nosemgrep: dangerous-exec-command -- controlled subprocess
+	cmd := exec.CommandContext(cmdCtx, s.java, args...) // #nosec G204 // nosemgrep: dangerous-exec-command -- controlled subprocess
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

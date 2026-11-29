@@ -107,7 +107,7 @@ func (p *Pipeline) Dispatch(ctx context.Context, tool string, args json.RawMessa
 		if p.deps.L2 != nil {
 			l2TTL := lookupL2TTL(group)
 			go func() {
-				cacheCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+				cacheCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond) // #nosec G118 -- fire-and-forget L2 write must outlive request
 				defer cancel()
 				p.deps.L2.Set(cacheCtx, cacheKey, textBytes, l2TTL)
 			}()
