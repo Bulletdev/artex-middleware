@@ -23,8 +23,8 @@
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](https://www.docker.com/)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
-[![CI](https://github.com/effront/artex-middleware/actions/workflows/ci.yml/badge.svg)](https://github.com/effront/artex-middleware/actions/workflows/ci.yml)
-[![Security Scan](https://github.com/effront/artex-middleware/actions/workflows/security-scan.yml/badge.svg)](https://github.com/effront/artex-middleware/actions/workflows/security-scan.yml)
+[![CI](https://github.com/Bulletdev/artex-middleware/actions/workflows/ci.yml/badge.svg)](https://github.com/Bulletdev/artex-middleware/actions/workflows/ci.yml)
+[![Security Scan](https://github.com/Bulletdev/artex-middleware/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Bulletdev/artex-middleware/actions/workflows/security-scan.yml)
 [![Staticcheck](https://img.shields.io/badge/staticcheck-latest-00ADD8)](https://staticcheck.io/)
 [![CodeQL](https://img.shields.io/badge/CodeQL-enabled-6e40c9)](https://codeql.github.com/)
 [![Semgrep](https://img.shields.io/badge/Semgrep-enabled-green)](https://semgrep.dev/)
