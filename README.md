@@ -16,7 +16,8 @@
 
 <div align="center">
 
-[![Go Version](https://img.shields.io/badge/go-1.22+-00ADD8?logo=go)](https://golang.org/)
+[![Codacy Badge](https://app.codacy.com/project/badge/Grade/7e3919cce23143669695a54acf0cc7e4)](https://app.codacy.com/gh/Bulletdev/artex-middleware/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
+[![Go Version](https://img.shields.io/badge/go-1.26+-00ADD8?logo=go)](https://golang.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis)](https://redis.io/)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--06--18-8B5CF6)](https://modelcontextprotocol.io/)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)](https://www.docker.com/)
