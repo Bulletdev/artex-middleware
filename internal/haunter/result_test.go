@@ -21,6 +21,19 @@ func TestResultTypesValid(t *testing.T) {
 	}
 }
 
+func roundTripResult(t *testing.T, original BackendResult) BackendResult {
+	t.Helper()
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var decoded BackendResult
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return decoded
+}
+
 func TestBackendResultRoundTrip(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	original := BackendResult{
@@ -36,44 +49,40 @@ func TestBackendResultRoundTrip(t *testing.T) {
 			NextCursor: "cursor-abc",
 		},
 	}
+	decoded := roundTripResult(t, original)
 
-	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	t.Run("top-level fields", func(t *testing.T) {
+		if decoded.SchemaVersion != original.SchemaVersion {
+			t.Errorf("schema_version: got %q want %q", decoded.SchemaVersion, original.SchemaVersion)
+		}
+		if decoded.Backend != original.Backend {
+			t.Errorf("backend: got %q want %q", decoded.Backend, original.Backend)
+		}
+		if decoded.Type != original.Type {
+			t.Errorf("type: got %q want %q", decoded.Type, original.Type)
+		}
+		if decoded.RequestID != original.RequestID {
+			t.Errorf("request_id: got %q want %q", decoded.RequestID, original.RequestID)
+		}
+		if string(decoded.Data) != string(original.Data) {
+			t.Errorf("data: got %q want %q", decoded.Data, original.Data)
+		}
+	})
 
-	var decoded BackendResult
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	if decoded.SchemaVersion != original.SchemaVersion {
-		t.Errorf("schema_version: got %q want %q", decoded.SchemaVersion, original.SchemaVersion)
-	}
-	if decoded.Backend != original.Backend {
-		t.Errorf("backend: got %q want %q", decoded.Backend, original.Backend)
-	}
-	if decoded.Type != original.Type {
-		t.Errorf("type: got %q want %q", decoded.Type, original.Type)
-	}
-	if decoded.RequestID != original.RequestID {
-		t.Errorf("request_id: got %q want %q", decoded.RequestID, original.RequestID)
-	}
-	if string(decoded.Data) != string(original.Data) {
-		t.Errorf("data: got %q want %q", decoded.Data, original.Data)
-	}
-	if decoded.Metadata.DurationMs != 42 {
-		t.Errorf("duration_ms: got %d want 42", decoded.Metadata.DurationMs)
-	}
-	if !decoded.Metadata.FromCache {
-		t.Error("from_cache: expected true")
-	}
-	if !decoded.Metadata.ObservedAt.Equal(now) {
-		t.Errorf("observed_at: got %v want %v", decoded.Metadata.ObservedAt, now)
-	}
-	if decoded.Metadata.NextCursor != "cursor-abc" {
-		t.Errorf("next_cursor: got %q want %q", decoded.Metadata.NextCursor, "cursor-abc")
-	}
+	t.Run("metadata fields", func(t *testing.T) {
+		if decoded.Metadata.DurationMs != 42 {
+			t.Errorf("duration_ms: got %d want 42", decoded.Metadata.DurationMs)
+		}
+		if !decoded.Metadata.FromCache {
+			t.Error("from_cache: expected true")
+		}
+		if !decoded.Metadata.ObservedAt.Equal(now) {
+			t.Errorf("observed_at: got %v want %v", decoded.Metadata.ObservedAt, now)
+		}
+		if decoded.Metadata.NextCursor != "cursor-abc" {
+			t.Errorf("next_cursor: got %q want %q", decoded.Metadata.NextCursor, "cursor-abc")
+		}
+	})
 }
 
 func TestBackendResultOmitsEmptyCursor(t *testing.T) {

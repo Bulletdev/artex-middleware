@@ -196,23 +196,8 @@ func (c *Client) doRequest(ctx context.Context, tool string, args any, requestID
 		return nil, fmt.Errorf("haunter: read response: %w", err)
 	}
 
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: "unauthorized"}
-	}
-	if resp.StatusCode == http.StatusForbidden {
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: "forbidden"}
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: "not found"}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: "rate limited", Retryable: true}
-	}
-	if resp.StatusCode >= 500 {
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: string(respBody), Retryable: true}
-	}
-	if resp.StatusCode >= 400 {
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: string(respBody)}
+	if err := checkStatus(resp.StatusCode, respBody); err != nil {
+		return nil, err
 	}
 
 	var result BackendResult
@@ -220,6 +205,27 @@ func (c *Client) doRequest(ctx context.Context, tool string, args any, requestID
 		return nil, fmt.Errorf("haunter: decode response: %w", err)
 	}
 	return &result, nil
+}
+
+var statusMessages = map[int]string{
+	http.StatusUnauthorized:    "unauthorized",
+	http.StatusForbidden:       "forbidden",
+	http.StatusNotFound:        "not found",
+	http.StatusTooManyRequests: "rate limited",
+}
+
+func checkStatus(code int, body []byte) error {
+	if msg, ok := statusMessages[code]; ok {
+		retryable := code == http.StatusTooManyRequests
+		return &APIError{StatusCode: code, Message: msg, Retryable: retryable}
+	}
+	if code >= 500 {
+		return &APIError{StatusCode: code, Message: string(body), Retryable: true}
+	}
+	if code >= 400 {
+		return &APIError{StatusCode: code, Message: string(body)}
+	}
+	return nil
 }
 
 type APIError struct {
